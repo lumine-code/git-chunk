@@ -83,7 +83,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@lumine-code/fs-plus": "github:lumine-code/fs-plus#01533814be2f8c14eeabcaf05d3c4a6e3e8d1649",
+    "@lumine-code/fs-plus": "github:lumine-code/fs-plus#a9197ea2f0c596c0389829ec43f86c68eea0f29f",
     "@lumine-code/fs-temp": "github:lumine-code/fs-temp#4d180e66a6f27cf64ec980b3a335ce43cded3522",
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.9",
