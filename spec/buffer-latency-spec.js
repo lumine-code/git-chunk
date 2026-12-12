@@ -86,6 +86,22 @@ describe("git-chunk updates during editing", () => {
     expect(repository.getLineDiffsAsync).not.toHaveBeenCalled();
   });
 
+  it("lets a queued edit absorb a burst of repository updates before paint", async () => {
+    view.cancelScheduledUpdate();
+    const update = spyOn(view, "updateDiffs");
+    view.scheduleUpdate();
+    view.scheduleUpdate();
+    expect(view.updateFrame.pending).toBeTrue();
+    view.scheduleBufferUpdate();
+    view.scheduleUpdate();
+    expect(view.updateFrame.pending).toBeFalse();
+    await Promise.resolve();
+    expect(update).toHaveBeenCalledTimes(1);
+    view.scheduleUpdate();
+    view.destroy();
+    expect(view.updateFrame.pending).toBeFalse();
+  });
+
   it("shares one comparison across four panes displaying the same buffer", async () => {
     const pane = lumine.workspace.paneForItem(editor);
     const panes = Array.from({ length: 3 }, () => pane.splitRight({ items: [editor.copy()] }));
