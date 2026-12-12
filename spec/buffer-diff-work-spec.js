@@ -19,7 +19,10 @@ describe("shared buffer diff work", () => {
       getLength: () => buffer.text.length,
       getText: jasmine.createSpy("getText").and.callFake(() => buffer.text),
       isDestroyed: () => false,
-      onDidChange: (fn) => emitter.on("change", fn),
+      revision: 0,
+      pathRevision: 0,
+      getTextRevision: () => buffer.revision,
+      getPathRevision: () => buffer.pathRevision,
       onDidDestroy: (fn) => emitter.on("destroy", fn),
     };
     requests = [];
@@ -59,7 +62,7 @@ describe("shared buffer diff work", () => {
 
   function edit(text) {
     buffer.text = text;
-    emitter.emit("change");
+    buffer.revision++;
   }
   function tick(ms) {
     clock += ms;
@@ -153,6 +156,37 @@ describe("shared buffer diff work", () => {
     expect(requests.length).toBe(3);
     requests[2].resolve([]);
     await next;
+  });
+
+  it("drops obsolete work before reading its hunks, including edits that undo themselves", async () => {
+    const pending = work.request(input);
+    edit("changed");
+    edit("original");
+    const stale = jasmine.createSpy("stale hunk").and.returnValue({ newStart: 1, newLines: 1 });
+    requests[0].resolve(Object.defineProperty([], 0, { get: stale }));
+    expect(await pending).toBeUndefined();
+    expect(stale).not.toHaveBeenCalled();
+  });
+
+  it("retires running and queued comparisons after a path changes away and back", async () => {
+    const first = work.request(input);
+    edit("queued");
+    const second = work.request(input);
+    buffer.pathRevision += 2;
+    requests[0].reject(
+      Object.assign(new Error("obsolete"), { code: "ERR_GIT_LINE_DIFF_TOO_LARGE" }),
+    );
+    expect(await first).toBeUndefined();
+    expect(await second).toBeUndefined();
+    expect(buffer.getText).toHaveBeenCalledTimes(1);
+    const next = work.request(input);
+    requests[1].resolve([]);
+    expect(await next).toEqual([]);
+    buffer.pathRevision += 2;
+    const afterMove = work.request(input);
+    expect(requests.length).toBe(3);
+    requests[2].resolve([]);
+    expect(await afterMove).toEqual([]);
   });
 
   it("does not delay small comparisons", async () => {
