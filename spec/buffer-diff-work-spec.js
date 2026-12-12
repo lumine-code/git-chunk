@@ -1,9 +1,13 @@
 const { Emitter } = require("lumine");
-const { BufferDiffWork, acquire } = require("../lib/buffer-diff-work");
+const { BufferDiffWork, acquire, getDiffInputs } = require("../lib/buffer-diff-work");
 
 describe("shared buffer diff work", () => {
-  let buffer, repository, emitter, requests, clock, timers, work;
-  const input = { inputs: "head/index", editorPath: "/project/file.txt", statusEntry: null };
+  let buffer, repository, emitter, requests, clock, timers, work, input;
+  const editorPath = "/project/file.txt";
+  function captureInputs() {
+    const { key, statusEntry } = getDiffInputs(repository, editorPath);
+    return { inputs: key, editorPath, statusEntry };
+  }
   const settle = async () => {
     for (let i = 0; i < 12; i++) await Promise.resolve();
   };
@@ -20,6 +24,10 @@ describe("shared buffer diff work", () => {
     };
     requests = [];
     repository = {
+      getStatusEntry: jasmine.createSpy("getStatusEntry").and.returnValue(null),
+      getStatusSnapshot: jasmine
+        .createSpy("getStatusSnapshot")
+        .and.returnValue({ head: { oid: "head" } }),
       getLineDiffsAsync: jasmine
         .createSpy("diff")
         .and.callFake(
@@ -29,6 +37,8 @@ describe("shared buffer diff work", () => {
             ),
         ),
     };
+    spyOn(lumine.repositories, "getBufferStatusSummary").and.returnValue({ canDiff: true });
+    input = captureInputs();
     clock = 0;
     timers = new Map();
     work = new BufferDiffWork(buffer, repository, {
@@ -78,6 +88,20 @@ describe("shared buffer diff work", () => {
     expect(await work.request(input)).toEqual([]);
     expect(buffer.getText).not.toHaveBeenCalled();
     expect(repository.getLineDiffsAsync).not.toHaveBeenCalled();
+  });
+
+  it("transports the buffer only once when a staged rename keeps the same blob", async () => {
+    const statusEntry = {
+      staged: true,
+      indexBlobOid: "same",
+      headBlobOid: "same",
+      originalPath: "previous.txt",
+    };
+    const pending = work.request({ ...input, statusEntry });
+    const hunk = { oldStart: 2, oldLines: 1, newStart: 2, newLines: 1 };
+    expect(requests.map(({ base }) => base)).toEqual(["index"]);
+    for (const request of requests) request.resolve([hunk]);
+    expect(await pending).toEqual([{ ...hunk, stage: "unstaged" }]);
   });
 
   it("runs only the newest revision after a burst, without cancelling the running diff", async () => {
@@ -143,6 +167,43 @@ describe("shared buffer diff work", () => {
     expect(timers.size).toBe(0);
     requests[1].resolve([]);
     await second;
+  });
+
+  it("does not cache a different index blob under a queued request's key", async () => {
+    let oid = "A";
+    repository.getStatusEntry.and.callFake(() => ({ indexBlobOid: oid, headBlobOid: oid }));
+    edit("first");
+    const first = work.request(captureInputs());
+    clock = 50;
+    requests[0].resolve([]);
+    await first;
+
+    edit("second");
+    const delayed = work.request(captureInputs());
+    expect(timers.size).toBe(1);
+    oid = "B";
+    tick(100);
+    oid = "A";
+    expect(requests.length).toBe(1);
+    expect(buffer.getText).toHaveBeenCalledTimes(1);
+    expect(await delayed).toBeUndefined();
+
+    tick(200);
+    const fresh = work.request(captureInputs());
+    expect(requests.length).toBe(2);
+    requests[1].resolve([]);
+    expect(await fresh).toEqual([]);
+  });
+
+  it("checks a clean file's HEAD when a previous comparison releases the queue", async () => {
+    const first = work.request(input);
+    edit("second");
+    const queued = work.request(input);
+    repository.getStatusSnapshot.and.returnValue({ head: { oid: "new" } });
+    requests[0].resolve([]);
+    await first;
+    expect(requests.length).toBe(1);
+    expect(await queued).toBeUndefined();
   });
 
   it("does not reuse a result after a path or Git baseline changes", async () => {

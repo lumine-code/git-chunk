@@ -463,6 +463,24 @@ describe("GitChunk package", () => {
       expect(view.markers.size).toBe(0);
     });
 
+    it("skips the buffer read when only the commit changes behind fixed blob IDs", async () => {
+      const mainModule = lumine.packages.getActivePackage("git-chunk").mainModule;
+      const view = mainModule.markerLayer.views.get(editor);
+      await conditionPromise(() => view.lastDiffInputs != null && !view.diffAbortController);
+      const snapshot = view.repository.getStatusSnapshot();
+      const entry = { indexBlobOid: "index", headBlobOid: "head", staged: true };
+      spyOn(view.repository, "getStatusEntry").and.returnValue(entry);
+      const head = spyOn(view.repository, "getStatusSnapshot").and.returnValue(snapshot);
+      const compare = spyOn(view.repository, "getLineDiffsAsync").and.resolveTo([]);
+      await view.updateDiffs();
+      expect(compare).toHaveBeenCalledTimes(2);
+      const read = spyOn(view.buffer, "getText").and.callThrough();
+      head.and.returnValue({ ...snapshot, head: { ...snapshot.head, oid: "other-commit" } });
+      await view.updateDiffs();
+      expect(read).not.toHaveBeenCalled();
+      expect(compare).toHaveBeenCalledTimes(2);
+    });
+
     it("drops a result when its index blob changed before the next frame", async () => {
       const mainModule = lumine.packages.getActivePackage("git-chunk").mainModule;
       const view = mainModule.markerLayer.views.get(editor);
