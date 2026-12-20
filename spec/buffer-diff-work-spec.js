@@ -158,6 +158,26 @@ describe("shared buffer diff work", () => {
     await next;
   });
 
+  it("bounds the wait for a fresh revision during sustained typing after a slow diff", async () => {
+    edit("first");
+    const first = work.request(input);
+    tick(150);
+    requests[0].resolve([]);
+    await first;
+    const pending = [];
+    for (let i = 0; i < 10; i++) {
+      edit("typing " + i);
+      pending.push(work.request(input));
+      expect(requests.length).toBe(1);
+      tick(50);
+    }
+    expect(requests.length).toBe(2);
+    expect(requests[1].text).toBe("typing 9");
+    requests[1].resolve([]);
+    await Promise.all(pending);
+    expect(buffer.getText).toHaveBeenCalledTimes(2);
+  });
+
   it("drops obsolete work before reading its hunks, including edits that undo themselves", async () => {
     const pending = work.request(input);
     edit("changed");

@@ -129,11 +129,13 @@ describe("git-chunk updates during editing", () => {
     editor.insertText("first ");
     await conditionPromise(() => view.diffs.length > 0 && !view.diffAbortController);
     const markers = [...view.markers.values()];
+    const originalMap = view.markers;
     spyOn(view, "markRange").and.callThrough();
     editor.insertText("second ");
     await flushMicrotasks();
     await conditionPromise(() => !view.diffAbortController);
     expect([...view.markers.values()]).toEqual(markers);
+    expect(view.markers).toBe(originalMap);
     expect(view.markRange).not.toHaveBeenCalled();
     expect(markers.every((marker) => !marker.isDestroyed())).toBe(true);
   });

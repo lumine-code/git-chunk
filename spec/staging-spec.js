@@ -135,6 +135,55 @@ describe("Git Chunk staged and unstaged changes", () => {
     await temp.cleanup();
   });
 
+  it("keeps distant markers stable through typing and undo in a large staged file", async () => {
+    const lines = Array.from({ length: 40000 }, (_, i) => `const row_${i} = compute(value, 200);`);
+    await setLines(lines, { save: true });
+    await stage();
+    await conditionPromise(() => view.diffs?.[0]?.stage === "staged");
+    const changes = [10, 37000];
+    editor.transact(() => {
+      for (const row of changes)
+        editor.setTextInBufferRange(
+          [
+            [row, 0],
+            [row, 5],
+          ],
+          "changed",
+        );
+    });
+    const expected = changes.map((row) => ({
+      stage: "unstaged",
+      newStart: row + 1,
+      oldLines: 1,
+      newLines: 1,
+    }));
+    await waitForDiffs(expected);
+    const markers = view.markers;
+    editor.setCursorBufferPosition([37000, 7]);
+    for (const letter of "xyz") {
+      const applied = Promise.withResolvers();
+      const sub = view.onDidUpdateDiffs(applied.resolve);
+      try {
+        editor.insertText(letter);
+        await applied.promise;
+        expect(view.markers).toBe(markers);
+        expect(summaries()).toEqual(expected);
+      } finally {
+        sub.dispose();
+      }
+    }
+    editor.setTextInBufferRange(
+      [
+        [37000, 0],
+        [37000, 10],
+      ],
+      "const",
+    );
+    await waitForDiffs([expected[0]]);
+    editor.undo();
+    await waitForDiffs(expected);
+  }, 30000);
+
   it("recolors existing gutter markers after staging and unstaging without a buffer edit", async () => {
     const primaryColor = "rgb(11, 22, 33)";
     const secondaryColor = "rgb(44, 55, 66)";

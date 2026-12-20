@@ -127,6 +127,24 @@ describe("GitChunk package", () => {
     return repository;
   }
 
+  it("recomputes gutter marks for the current buffer when the Git algorithm changes", async () => {
+    const repository = await fixtureRepository();
+    const view = lumine.packages
+      .getActivePackage("git-chunk")
+      .mainModule.markerLayer.views.get(editor);
+    await conditionPromise(() => view.lastDiffInputs != null && !view.diffAbortController);
+    const compare = spyOn(repository, "getLineDiffsAsync").and.callThrough();
+    const previous = lumine.config.get("git.diffAlgorithm");
+    const revision = editor.getBuffer().getTextRevision();
+    try {
+      lumine.config.set("git.diffAlgorithm", previous === "patience" ? "histogram" : "patience");
+      await conditionPromise(() => compare.calls.count() > 0 && !view.diffAbortController);
+      expect(editor.getBuffer().getTextRevision()).toBe(revision);
+    } finally {
+      lumine.config.set("git.diffAlgorithm", previous);
+    }
+  });
+
   describe("when a repository event changes none of the diff inputs", () => {
     it("skips recomputing the line diffs", async () => {
       let repository, afterFirstEdit;
