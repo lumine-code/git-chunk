@@ -109,12 +109,30 @@ describe("GitChunk package", () => {
     });
   });
 
+  async function fixtureRepository() {
+    // Let the view acquire the fixture before new directory notifications
+    // can supersede an in-flight lookup for the newly created path.
+    const mainModule = lumine.packages.getActivePackage("git-chunk").mainModule;
+    let view;
+    await conditionPromise(() => {
+      view = mainModule.markerLayer.views.get(editor);
+      return view?.repository != null && view.diffs != null;
+    }, "the fixture editor's repository and initial diff");
+    const repository = view.repository;
+    expect(view.editor).toBe(editor);
+    expect(repository.isDestroyed()).toBe(false);
+    expect(realpathSync.native(repository.getWorkingDirectory())).toBe(
+      realpathSync.native(projectPath),
+    );
+    return repository;
+  }
+
   describe("when a repository event changes none of the diff inputs", () => {
     it("skips recomputing the line diffs", async () => {
       let repository, afterFirstEdit;
 
       await conditionPromise(() => screenUpdates > 0);
-      repository = await lumine.repositories.resolveForPath(path.join(projectPath, "sample.js"));
+      repository = await fixtureRepository();
       // The file's status is one of the inputs a recomputation is skipped on,
       // and it arrives from the git worker. Recording a diff before the snapshot
       // lands leaves the view holding the status of a file git has not described
@@ -243,16 +261,19 @@ describe("GitChunk package", () => {
     // commit message at exit 0 rather than reporting the path as absent —
     // between them, every line of an ignored file showed as changed.
     it("leaves the editor unmarked", async () => {
-      let repository, ignoredEditor;
+      const repository = await fixtureRepository();
       const ignoredPath = path.join(projectPath, "[e] dir", "out.log");
 
       fs.writeFileSync(path.join(projectPath, ".gitignore"), "*.log\n");
       fs.mkdirSync(path.join(projectPath, "[e] dir"));
       fs.writeFileSync(ignoredPath, "one\ntwo\nthree\n");
 
-      repository = await lumine.repositories.resolveForPath(ignoredPath);
       await repository.refreshStatusSnapshot();
-      ignoredEditor = await lumine.workspace.open(ignoredPath);
+      const ignoredEditor = await lumine.workspace.open(ignoredPath);
+      const view = lumine.packages
+        .getActivePackage("git-chunk")
+        .mainModule.markerLayer.views.get(ignoredEditor);
+      await conditionPromise(() => view.repository === repository && view.diffs != null);
 
       expect(repository.getStatusEntry(ignoredPath).ignored).toBe(true);
       // Absent at HEAD however the path is spelled.
@@ -261,27 +282,16 @@ describe("GitChunk package", () => {
       spyOn(repository, "getLineDiffsAsync").and.callThrough();
       ignoredEditor.insertText("a");
       advanceClock(ignoredEditor.getBuffer().stoppedChangingDelay);
+      await flushMicrotasks();
       expect(repository.getLineDiffsAsync).not.toHaveBeenCalled();
+      expect(view.diffs).toEqual([]);
       expect(ignoredEditor.getMarkers().length).toBe(0);
     });
   });
 
   describe("when the project paths change", () => {
     it("does not diff a buffer excluded by an ignored parent directory", async () => {
-      const mainModule = lumine.packages.getActivePackage("git-chunk").mainModule;
-      let fixtureView;
-      // Establish the real fixture owner before new directory notifications
-      // can supersede discovery for the path being created below.
-      await conditionPromise(() => {
-        fixtureView = mainModule.markerLayer.views.get(editor);
-        return fixtureView?.repository != null && fixtureView.diffs != null;
-      });
-      const repository = fixtureView.repository;
-      expect(fixtureView.editor).toBe(editor);
-      expect(repository.isDestroyed()).toBe(false);
-      expect(realpathSync.native(repository.getWorkingDirectory())).toBe(
-        realpathSync.native(projectPath),
-      );
+      const repository = await fixtureRepository();
       const ignoredPath = path.join(projectPath, "cache", "generated.txt");
       fs.writeFileSync(path.join(projectPath, ".gitignore"), "cache/\n");
       fs.mkdirSync(path.join(projectPath, "cache"));
