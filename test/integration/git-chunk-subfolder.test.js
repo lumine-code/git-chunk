@@ -2,7 +2,6 @@ const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("path");
 const fs = require("@lumine-code/fs-plus");
-const temp = require("@lumine-code/fs-temp").track();
 const captureFixture = require("../helpers/fixture");
 
 describe("GitChunk when targeting nested repository", () => {
@@ -20,13 +19,11 @@ describe("GitChunk when targeting nested repository", () => {
     });
     testContext.mock.method(window, "cancelAnimationFrame", (_i) => null);
 
-    projectPath = temp.mkdirSync("git-chunk-spec-");
+    projectPath = globalThis.createTempDirectory("git-chunk-spec-");
 
     fs.copySync(path.join(__dirname, "..", "fixtures", "working-dir"), projectPath);
     fs.moveSync(path.join(projectPath, "git.git"), path.join(projectPath, ".git"));
 
-    // The nested repo doesn't need to be managed by the temp module because
-    // it's a part of our test environment.
     const nestedPath = path.join(projectPath, "nested-repository");
     // Initialize the repository contents.
     fs.copySync(path.join(__dirname, "..", "fixtures", "working-dir"), nestedPath);
@@ -45,7 +42,6 @@ describe("GitChunk when targeting nested repository", () => {
 
   afterEach(async () => {
     await cleanup(projectPath);
-    await temp.cleanup();
   });
 
   describe("When git-chunk targets a file in a nested git-repository", () => {

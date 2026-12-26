@@ -2,7 +2,6 @@ const { describe, beforeEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("path");
 const fs = require("@lumine-code/fs-plus");
-const temp = require("@lumine-code/fs-temp").track();
 
 describe("git-chunk:toggle-diff-list", () => {
   // Processing fixtures use a real grammar; None deliberately disables this package.
@@ -13,7 +12,7 @@ describe("git-chunk:toggle-diff-list", () => {
   let diffListView, editor;
 
   beforeEach(async () => {
-    const projectPath = temp.mkdirSync("git-chunk-spec-");
+    const projectPath = globalThis.createTempDirectory("git-chunk-spec-");
     fs.copySync(path.join(__dirname, "..", "fixtures", "working-dir"), projectPath);
     fs.moveSync(path.join(projectPath, "git.git"), path.join(projectPath, ".git"));
     lumine.project.setPaths([projectPath]);

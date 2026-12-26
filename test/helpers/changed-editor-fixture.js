@@ -1,12 +1,11 @@
 const fs = require("@lumine-code/fs-plus");
-const temp = require("@lumine-code/fs-temp").track();
 const path = require("node:path");
 const captureFixture = require("./fixture");
 
 module.exports = async function changedEditorFixture() {
   globalThis.attachToDOM(lumine.workspace.getElement());
   const settle = captureFixture();
-  const directory = temp.mkdirSync("git-chunk-command-");
+  const directory = globalThis.createTempDirectory("git-chunk-command-");
   fs.copySync(path.join(__dirname, "..", "fixtures", "working-dir"), directory);
   fs.moveSync(path.join(directory, "git.git"), path.join(directory, ".git"));
   lumine.project.setPaths([directory]);
@@ -18,14 +17,12 @@ module.exports = async function changedEditorFixture() {
     );
   } catch (error) {
     await settle(directory);
-    await temp.cleanup();
     throw error;
   }
   return {
     editor,
     async cleanup() {
       await settle(directory);
-      await temp.cleanup();
     },
   };
 };

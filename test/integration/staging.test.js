@@ -3,7 +3,6 @@ const assert = require("node:assert/strict");
 const path = require("path");
 const fs = require("fs");
 const { execFile } = require("child_process");
-const temp = require("@lumine-code/fs-temp").track();
 const captureFixture = require("../helpers/fixture");
 
 describe("Git Chunk staged and unstaged changes", () => {
@@ -104,7 +103,7 @@ describe("Git Chunk staged and unstaged changes", () => {
 
   beforeEach(async () => {
     cleanup = captureFixture();
-    projectPath = temp.mkdirSync("git-chunk-staging-");
+    projectPath = globalThis.createTempDirectory("git-chunk-staging-");
     baseline = Array.from({ length: 20 }, (_, index) => `original line ${index + 1}`);
     await git(["init", "--initial-branch=master"]);
     await fs.promises.writeFile(path.join(projectPath, "sample.txt"), text(baseline));
@@ -135,7 +134,6 @@ describe("Git Chunk staged and unstaged changes", () => {
 
   afterEach(async () => {
     await cleanup(projectPath);
-    await temp.cleanup();
   });
 
   it(

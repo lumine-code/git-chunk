@@ -3,7 +3,6 @@ const assert = require("node:assert/strict");
 const path = require("path");
 const { realpathSync } = require("node:fs");
 const fs = require("@lumine-code/fs-plus");
-const temp = require("@lumine-code/fs-temp").track();
 const captureFixture = require("../helpers/fixture");
 const { spawn } = require("child_process");
 
@@ -24,8 +23,8 @@ describe("GitChunk package", () => {
     });
     testContext.mock.method(window, "cancelAnimationFrame", (_i) => null);
 
-    projectPath = temp.mkdirSync("git-chunk-spec-");
-    const otherPath = temp.mkdirSync("some-other-path-");
+    projectPath = globalThis.createTempDirectory("git-chunk-spec-");
+    const otherPath = globalThis.createTempDirectory("some-other-path-");
 
     fs.copySync(path.join(__dirname, "..", "fixtures", "working-dir"), projectPath);
     fs.moveSync(path.join(projectPath, "git.git"), path.join(projectPath, ".git"));
@@ -42,7 +41,6 @@ describe("GitChunk package", () => {
 
   afterEach(async () => {
     await cleanup(projectPath);
-    await temp.cleanup();
   });
 
   for (const [type, workingDirectory] of [
@@ -343,7 +341,7 @@ describe("GitChunk package", () => {
 
     it("doesn't try to use the destroyed git repository", async () => {
       editor.deleteLine();
-      lumine.project.setPaths([temp.mkdirSync("no-repository")]);
+      lumine.project.setPaths([globalThis.createTempDirectory("no-repository")]);
 
       await conditionPromise(() => editor.getMarkers().length === 0);
       assert.equal(editor.getMarkers().length, 0);

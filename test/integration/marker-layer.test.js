@@ -3,7 +3,6 @@ const assert = require("node:assert/strict");
 const { CompositeDisposable } = require("lumine");
 const path = require("path");
 const fs = require("@lumine-code/fs-plus");
-const temp = require("@lumine-code/fs-temp").track();
 const captureFixture = require("../helpers/fixture");
 
 describe("git-chunk marker layer", () => {
@@ -59,7 +58,7 @@ describe("git-chunk marker layer", () => {
     globalThis.attachToDOM(workspaceElement);
     layers = [];
 
-    projectPath = temp.mkdirSync("git-chunk-marker-");
+    projectPath = globalThis.createTempDirectory("git-chunk-marker-");
     fs.copySync(path.join(__dirname, "..", "fixtures", "working-dir"), projectPath);
     fs.moveSync(path.join(projectPath, "git.git"), path.join(projectPath, ".git"));
 
@@ -74,7 +73,6 @@ describe("git-chunk marker layer", () => {
       layer.disposables.dispose();
     }
     await cleanup(projectPath);
-    await temp.cleanup();
   });
 
   describe("marker.layer service provider", () => {
@@ -99,7 +97,7 @@ describe("git-chunk marker layer", () => {
     });
 
     it("reports no markers for editors outside any repository", async (t) => {
-      const outsidePath = temp.mkdirSync("git-chunk-marker-out-");
+      const outsidePath = globalThis.createTempDirectory("git-chunk-marker-out-");
       const outsideEditor = await lumine.workspace.open(path.join(outsidePath, "plain.txt"));
 
       const layer = await createInitializedLayer(t, outsideEditor, { repo: false });
