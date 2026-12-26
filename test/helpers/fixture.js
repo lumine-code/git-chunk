@@ -1,27 +1,28 @@
+const { mock } = require("node:test");
 const fs = require("fs");
 const path = require("path");
 const { ChildProcess } = require("child_process");
 const { GitRepository } = require("lumine");
 
 module.exports = function captureFixture() {
-  const GitChunkView = require("../lib/git-chunk-view");
+  const GitChunkView = require("../../lib/git-chunk-view");
   const originalEditors = new Set(lumine.workspace.getTextEditors());
   const originalPaths = lumine.project.getPaths();
   const work = [
-    spyOn(GitChunkView.prototype, "bindRepository").and.callThrough(),
-    spyOn(lumine.repositories, "resolveForPath").and.callThrough(),
-    spyOn(GitChunkView.prototype, "updateDiffs").and.callThrough(),
-    spyOn(GitRepository.prototype, "repositoryHostRequest").and.callThrough(),
-    spyOn(lumine.project, "repositoryForPathFromProviders").and.callThrough(),
-    spyOn(lumine.repositories, "scanProjectRoots").and.callThrough(),
+    mock.method(GitChunkView.prototype, "bindRepository"),
+    mock.method(lumine.repositories, "resolveForPath"),
+    mock.method(GitChunkView.prototype, "updateDiffs"),
+    mock.method(GitRepository.prototype, "repositoryHostRequest"),
+    mock.method(lumine.project, "repositoryForPathFromProviders"),
+    mock.method(lumine.repositories, "scanProjectRoots"),
   ];
   const completed = work.map(() => 0);
   const settleWork = async () => {
     while (true) {
       const promises = work.flatMap((spy, index) => {
-        const calls = spy.calls.all().slice(completed[index]);
+        const calls = spy.mock.calls.slice(completed[index]);
         completed[index] += calls.length;
-        return calls.map((call) => call.returnValue);
+        return calls.map((call) => call.result);
       });
       if (promises.length === 0) return;
       await Promise.allSettled(promises);
@@ -32,7 +33,7 @@ module.exports = function captureFixture() {
   // closes. Observe the child itself so teardown releases its cwd on Windows.
   const children = [];
   const spawn = ChildProcess.prototype.spawn;
-  spyOn(ChildProcess.prototype, "spawn").and.callFake(function (options) {
+  mock.method(ChildProcess.prototype, "spawn", function (options) {
     const closed = new Promise((resolve) => this.once("close", resolve));
     const result = spawn.call(this, options);
     const cwd = options.cwd || process.cwd();

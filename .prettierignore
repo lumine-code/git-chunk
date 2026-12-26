@@ -1,4 +1,4 @@
 node_modules
 package-lock.json
-spec/fixtures
+test/fixtures
 demo/

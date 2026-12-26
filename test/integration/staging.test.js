@@ -1,8 +1,10 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 const fs = require("fs");
 const { execFile } = require("child_process");
 const temp = require("@lumine-code/fs-temp").track();
-const captureFixture = require("./fixture");
+const captureFixture = require("../helpers/fixture");
 
 describe("Git Chunk staged and unstaged changes", () => {
   // Processing fixtures use a real grammar; None deliberately disables this package.
@@ -58,7 +60,7 @@ describe("Git Chunk staged and unstaged changes", () => {
         cause: error,
       });
     }
-    expect(summaries()).toEqual(expected);
+    assert.deepEqual(summaries(), expected);
   }
 
   async function stage() {
@@ -74,29 +76,29 @@ describe("Git Chunk staged and unstaged changes", () => {
       editor,
       cache: new Map([["diffs", view.diffs]]),
     });
-    expect(overview.length).toBe(1);
-    expect(overview[0].cls).toBe(`${kind} staged`);
+    assert.equal(overview.length, 1);
+    assert.equal(overview[0].cls, `${kind} staged`);
     const marker = document.createElement("div");
     marker.className = `marker marker-git-chunk ${overview[0].cls}`;
     marker.style.setProperty(`--syntax-color-${kind}-staged`, color);
     lumine.workspace.getElement().appendChild(marker);
     try {
-      expect(getComputedStyle(marker).backgroundColor).toBe(color);
+      assert.equal(getComputedStyle(marker).backgroundColor, color);
     } finally {
       marker.remove();
     }
   }
 
   function expectNoMarkers() {
-    expect(view.markers.size).toBe(0);
-    expect(
+    assert.ok(view.markers.size === 0);
+    assert.ok(
       element.querySelectorAll(
         ".git-line-added,.git-line-modified,.git-line-removed,.git-previous-line-removed",
-      ).length,
-    ).toBe(0);
+      ).length === 0,
+    );
     const provider = lumine.packages.getActivePackage("git-chunk").mainModule.provideMarkerLayer();
-    expect(provider.getItems({ editor, cache: new Map([["diffs", view.diffs]]) })).toEqual([]);
-    expect(lumine.commands.canDispatch(element, "git-chunk:toggle-diff-list")).toBe(false);
+    assert.deepEqual(provider.getItems({ editor, cache: new Map([["diffs", view.diffs]]) }), []);
+    assert.equal(lumine.commands.canDispatch(element, "git-chunk:toggle-diff-list"), false);
   }
 
   beforeEach(async () => {
@@ -118,7 +120,7 @@ describe("Git Chunk staged and unstaged changes", () => {
 
     lumine.project.setPaths([projectPath]);
     lumine.config.set("git-chunk.showIconsInEditorGutter", false);
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     editor = await lumine.workspace.open(path.join(projectPath, "sample.txt"));
     element = lumine.views.getView(editor);
     const pack = await lumine.packages.activatePackage("git-chunk");
@@ -135,54 +137,61 @@ describe("Git Chunk staged and unstaged changes", () => {
     await temp.cleanup();
   });
 
-  it("keeps distant markers stable through typing and undo in a large staged file", async () => {
-    const lines = Array.from({ length: 40000 }, (_, i) => `const row_${i} = compute(value, 200);`);
-    await setLines(lines, { save: true });
-    await stage();
-    await conditionPromise(() => view.diffs?.[0]?.stage === "staged");
-    const changes = [10, 37000];
-    editor.transact(() => {
-      for (const row of changes)
-        editor.setTextInBufferRange(
-          [
-            [row, 0],
-            [row, 5],
-          ],
-          "changed",
-        );
-    });
-    const expected = changes.map((row) => ({
-      stage: "unstaged",
-      newStart: row + 1,
-      oldLines: 1,
-      newLines: 1,
-    }));
-    await waitForDiffs(expected);
-    const markers = view.markers;
-    editor.setCursorBufferPosition([37000, 7]);
-    for (const letter of "xyz") {
-      const applied = Promise.withResolvers();
-      const sub = view.onDidUpdateDiffs(applied.resolve);
-      try {
-        editor.insertText(letter);
-        await applied.promise;
-        expect(view.markers).toBe(markers);
-        expect(summaries()).toEqual(expected);
-      } finally {
-        sub.dispose();
+  it(
+    "keeps distant markers stable through typing and undo in a large staged file",
+    { timeout: 30000 },
+    async () => {
+      const lines = Array.from(
+        { length: 40000 },
+        (_, i) => `const row_${i} = compute(value, 200);`,
+      );
+      await setLines(lines, { save: true });
+      await stage();
+      await conditionPromise(() => view.diffs?.[0]?.stage === "staged");
+      const changes = [10, 37000];
+      editor.transact(() => {
+        for (const row of changes)
+          editor.setTextInBufferRange(
+            [
+              [row, 0],
+              [row, 5],
+            ],
+            "changed",
+          );
+      });
+      const expected = changes.map((row) => ({
+        stage: "unstaged",
+        newStart: row + 1,
+        oldLines: 1,
+        newLines: 1,
+      }));
+      await waitForDiffs(expected);
+      const markers = view.markers;
+      editor.setCursorBufferPosition([37000, 7]);
+      for (const letter of "xyz") {
+        const applied = Promise.withResolvers();
+        const sub = view.onDidUpdateDiffs(applied.resolve);
+        try {
+          editor.insertText(letter);
+          await applied.promise;
+          assert.equal(view.markers, markers);
+          assert.deepEqual(summaries(), expected);
+        } finally {
+          sub.dispose();
+        }
       }
-    }
-    editor.setTextInBufferRange(
-      [
-        [37000, 0],
-        [37000, 10],
-      ],
-      "const",
-    );
-    await waitForDiffs([expected[0]]);
-    editor.undo();
-    await waitForDiffs(expected);
-  }, 30000);
+      editor.setTextInBufferRange(
+        [
+          [37000, 0],
+          [37000, 10],
+        ],
+        "const",
+      );
+      await waitForDiffs([expected[0]]);
+      editor.undo();
+      await waitForDiffs(expected);
+    },
+  );
 
   it("recolors existing gutter markers after staging and unstaging without a buffer edit", async () => {
     const primaryColor = "rgb(11, 22, 33)";
@@ -194,18 +203,20 @@ describe("Git Chunk staged and unstaged changes", () => {
     await setLines(lines, { save: true });
     await waitForDiffs([{ stage: "unstaged", newStart: 5, oldLines: 1, newLines: 1 }]);
     await conditionPromise(() => element.querySelector(".git-line-modified"));
-    expect(element.querySelector(".git-line-modified")).not.toHaveClass("git-line-staged");
-    expect(getComputedStyle(element.querySelector(".git-line-modified")).color).toBe(primaryColor);
+    assert.ok(!element.querySelector(".git-line-modified").classList.contains("git-line-staged"));
+    assert.equal(getComputedStyle(element.querySelector(".git-line-modified")).color, primaryColor);
 
     await stage();
     await waitForDiffs([{ stage: "staged", newStart: 5, oldLines: 1, newLines: 1 }]);
     await conditionPromise(() => element.querySelector(".git-line-modified.git-line-staged"));
-    expect(getComputedStyle(element.querySelector(".git-line-modified")).color).toBe(
+    assert.equal(
+      getComputedStyle(element.querySelector(".git-line-modified")).color,
       secondaryColor,
     );
     expectStagedOverviewColor("modified", secondaryColor);
     lumine.config.set("git-chunk.showIconsInEditorGutter", true);
-    expect(getComputedStyle(element.querySelector(".git-line-modified"), "::before").color).toBe(
+    assert.equal(
+      getComputedStyle(element.querySelector(".git-line-modified"), "::before").color,
       secondaryColor,
     );
 
@@ -213,10 +224,11 @@ describe("Git Chunk staged and unstaged changes", () => {
     await repository.refreshStatusSnapshot();
     await waitForDiffs([{ stage: "unstaged", newStart: 5, oldLines: 1, newLines: 1 }]);
     await conditionPromise(() => !element.querySelector(".git-line-staged"));
-    expect(getComputedStyle(element.querySelector(".git-line-modified"), "::before").color).toBe(
+    assert.equal(
+      getComputedStyle(element.querySelector(".git-line-modified"), "::before").color,
       primaryColor,
     );
-    expect(editor.getText()).toBe(text(lines));
+    assert.equal(editor.getText(), text(lines));
   });
 
   it("places disjoint staged changes in current buffer coordinates after an unsaved insertion", async () => {
@@ -237,11 +249,11 @@ describe("Git Chunk staged and unstaged changes", () => {
     // line before inspecting its rendered buffer coordinates.
     editor.scrollToBufferPosition([15, 0]);
     await conditionPromise(() => element.querySelector(".git-line-modified.git-line-staged"));
-    expect(element.querySelector(".git-line-modified.git-line-staged")).toHaveData(
-      "buffer-row",
-      15,
+    assert.equal(
+      element.querySelector(".git-line-modified.git-line-staged").dataset.bufferRow,
+      "15",
     );
-    expect(editor.getFileState()).toBe("modified");
+    assert.equal(editor.getFileState(), "modified");
   });
 
   it("gives unstaged changes priority when the same line has both states", async () => {
@@ -256,7 +268,7 @@ describe("Git Chunk staged and unstaged changes", () => {
     await setLines(current);
     await waitForDiffs([{ stage: "unstaged", newStart: 5, oldLines: 1, newLines: 1 }]);
     await conditionPromise(() => !element.querySelector(".git-line-staged"));
-    expect(repository.getStatusEntry(editor.getPath()).staged).toBe(true);
+    assert.equal(repository.getStatusEntry(editor.getPath()).staged, true);
   });
 
   for (const [name, transform, expected, selector] of [
@@ -289,15 +301,15 @@ describe("Git Chunk staged and unstaged changes", () => {
       await stage();
       await waitForDiffs([expected]);
       await conditionPromise(() => element.querySelector(selector));
-      expect(element.querySelectorAll(selector).length).toBe(1);
+      assert.equal(element.querySelectorAll(selector).length, 1);
       const marker = element.querySelector(selector);
       const renderedColor =
         kind === "removed"
           ? getComputedStyle(marker, "::before").borderLeftColor
           : getComputedStyle(marker).color;
-      expect(renderedColor).toBe(secondaryColor);
+      assert.equal(renderedColor, secondaryColor);
       lumine.config.set("git-chunk.showIconsInEditorGutter", true);
-      expect(getComputedStyle(marker, "::before").color).toBe(secondaryColor);
+      assert.equal(getComputedStyle(marker, "::before").color, secondaryColor);
 
       expectStagedOverviewColor(kind, secondaryColor);
     });
@@ -330,7 +342,7 @@ describe("Git Chunk staged and unstaged changes", () => {
   it("omits whole-file additions before the repository has its first commit", async () => {
     await git(["checkout", "--orphan", "unborn"]);
     await repository.refreshStatusSnapshot();
-    expect(repository.getStatusSnapshot().head.unborn).toBe(true);
+    assert.equal(repository.getStatusSnapshot().head.unborn, true);
     await view.updateDiffs();
     await waitForDiffs([]);
     expectNoMarkers();
@@ -369,7 +381,7 @@ describe("Git Chunk staged and unstaged changes", () => {
     element = lumine.views.getView(editor);
     view = lumine.packages.getActivePackage("git-chunk").mainModule.markerLayer.views.get(editor);
     await conditionPromise(() => view.repository && view.diffs != null);
-    expect(repository.getStatusEntry(newPath).indexBlobOid).toBeNull();
+    assert.equal(repository.getStatusEntry(newPath).indexBlobOid, null);
     await waitForDiffs([]);
     expectNoMarkers();
 
@@ -385,7 +397,7 @@ describe("Git Chunk staged and unstaged changes", () => {
     element = lumine.views.getView(editor);
     view = lumine.packages.getActivePackage("git-chunk").mainModule.markerLayer.views.get(editor);
     await conditionPromise(() => view.repository && view.diffs != null);
-    expect(repository.getStatusEntry(newPath)).toBeNull();
+    assert.equal(repository.getStatusEntry(newPath), null);
     editor.insertText("first\nsecond\n");
     await view.updateDiffs();
     await waitForDiffs([]);
@@ -417,7 +429,7 @@ describe("Git Chunk staged and unstaged changes", () => {
     await setLines(lines);
     await waitForDiffs([{ stage: "unstaged", newStart: 5, oldLines: 1, newLines: 1 }]);
     await conditionPromise(() => element.querySelector(".git-line-modified"));
-    expect(element.querySelector(".git-line-staged")).toBeNull();
+    assert.equal(element.querySelector(".git-line-staged"), null);
 
     await editor.save();
     await git(["add", "--", "new.txt"]);
@@ -449,8 +461,8 @@ describe("Git Chunk staged and unstaged changes", () => {
   it("does not mark a surviving buffer as a whole-file addition after staging its deletion", async () => {
     await git(["rm", "--", "sample.txt"]);
     await repository.refreshStatusSnapshot();
-    expect(repository.getStatusEntry(editor.getPath()).indexBlobOid).toBeNull();
-    expect(editor.getText()).toBe(text(baseline));
+    assert.equal(repository.getStatusEntry(editor.getPath()).indexBlobOid, null);
+    assert.equal(editor.getText(), text(baseline));
     await view.updateDiffs();
     await waitForDiffs([]);
     expectNoMarkers();
@@ -471,7 +483,7 @@ describe("Git Chunk staged and unstaged changes", () => {
     await setLines(lines, { save: true });
     await git(["add", "--", "renamed.txt"]);
     await repository.refreshStatusSnapshot();
-    expect(repository.getStatusEntry(renamedPath).originalPath).toBe("sample.txt");
+    assert.equal(repository.getStatusEntry(renamedPath).originalPath, "sample.txt");
     await waitForDiffs([{ stage: "staged", newStart: 5, oldLines: 1, newLines: 1 }]);
   });
 
@@ -489,8 +501,8 @@ describe("Git Chunk staged and unstaged changes", () => {
       { stage: "unstaged", newStart: 16, oldLines: 1, newLines: 1 },
     ]);
     const before = repository.getStatusEntry(editor.getPath());
-    expect(before.indexStatus).toBe("M");
-    expect(before.worktreeStatus).toBe("M");
+    assert.equal(before.indexStatus, "M");
+    assert.equal(before.worktreeStatus, "M");
 
     const replacementIndex = [...staged];
     replacementIndex[2] = "second staged value";
@@ -498,12 +510,12 @@ describe("Git Chunk staged and unstaged changes", () => {
     await git(["update-index", "--cacheinfo", `100644,${oid},sample.txt`]);
     await repository.refreshStatusSnapshot();
     const after = repository.getStatusEntry(editor.getPath());
-    expect(after.indexStatus).toBe("M");
-    expect(after.worktreeStatus).toBe("M");
+    assert.equal(after.indexStatus, "M");
+    assert.equal(after.worktreeStatus, "M");
     await waitForDiffs([
       { stage: "unstaged", newStart: 3, oldLines: 1, newLines: 1 },
       { stage: "unstaged", newStart: 16, oldLines: 1, newLines: 1 },
     ]);
-    expect(editor.getText()).toBe(text(current));
+    assert.equal(editor.getText(), text(current));
   });
 });

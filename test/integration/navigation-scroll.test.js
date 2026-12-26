@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 describe("Git Chunk destination scrolling", () => {
   // Processing fixtures use a real grammar; None deliberately disables this package.
   beforeEach(async () => {
@@ -8,9 +10,9 @@ describe("Git Chunk destination scrolling", () => {
 
   beforeEach(async () => {
     await lumine.packages.activatePackage("git-chunk");
-    const GitChunkView = require("../lib/git-chunk-view");
-    const DiffListView = require("../lib/diff-list-view");
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    const GitChunkView = require("../../lib/git-chunk-view");
+    const DiffListView = require("../../lib/diff-list-view");
+    globalThis.attachToDOM(lumine.workspace.getElement());
     editor = await lumine.workspace.open();
     editor.setText("first\n    changed\n   \nlast");
     lineView = Object.create(GitChunkView.prototype);
@@ -36,10 +38,10 @@ describe("Git Chunk destination scrolling", () => {
         try {
           if (route === "line command") lineView.moveToLineNumber(row);
           else listView.openDiff({ newStart: row + 1 });
-          expect(editor.getCursorBufferPosition()).toEqual([row, column]);
-          expect(requests.length).toBe(1);
-          expect(requests[0].options.mode).toEqual([25, 75]);
-          expect(requests[0].screenRange.start).toEqual([row, column]);
+          assert.deepEqual(editor.getCursorBufferPosition().serialize(), [row, column]);
+          assert.equal(requests.length, 1);
+          assert.deepEqual(requests[0].options.mode, [25, 75]);
+          assert.deepEqual(requests[0].screenRange.start.serialize(), [row, column]);
         } finally {
           subscription.dispose();
         }

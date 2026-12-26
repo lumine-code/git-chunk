@@ -1,3 +1,5 @@
+const { describe, beforeEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 const fs = require("@lumine-code/fs-plus");
 const temp = require("@lumine-code/fs-temp").track();
@@ -12,11 +14,11 @@ describe("git-chunk:toggle-diff-list", () => {
 
   beforeEach(async () => {
     const projectPath = temp.mkdirSync("git-chunk-spec-");
-    fs.copySync(path.join(__dirname, "fixtures", "working-dir"), projectPath);
+    fs.copySync(path.join(__dirname, "..", "fixtures", "working-dir"), projectPath);
     fs.moveSync(path.join(projectPath, "git.git"), path.join(projectPath, ".git"));
     lumine.project.setPaths([projectPath]);
 
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
 
     await lumine.workspace.open(path.join(projectPath, "sample.js"));
     await lumine.packages.activatePackage("git-chunk");
@@ -27,7 +29,7 @@ describe("git-chunk:toggle-diff-list", () => {
     editor.insertText("a");
     // The list reads the diffs the editor's view computed, so wait for that
     // computation to land before toggling.
-    advanceClock(editor.getBuffer().stoppedChangingDelay);
+
     await conditionPromise(() => editor.getMarkers().length > 0);
     lumine.commands.dispatch(editor.getElement(), "git-chunk:toggle-diff-list");
 
@@ -39,19 +41,21 @@ describe("git-chunk:toggle-diff-list", () => {
 
   it("shows a list of all diff hunks", () => {
     diffListView = document.querySelector(".diff-list-view ol");
-    expect(diffListView.textContent).toBe("while (items.length > 0) {aUnstaged · -9,1 +9,1");
+    assert.equal(diffListView.textContent, "while (items.length > 0) {aUnstaged · -9,1 +9,1");
     const list = diffListView.closest("lumine-input-dialog").getModel();
     const [diff] = list.getItems();
-    expect(list.getItemId(diff)).toBe(
+    assert.equal(
+      list.getItemId(diff),
       JSON.stringify([diff.stage, diff.oldStart, diff.oldLines, diff.newStart, diff.newLines]),
     );
-    expect(list.getActions()).toContain(
-      jasmine.objectContaining({
+    assert.partialDeepStrictEqual(
+      list.getActions().find((action) => action.command === "git-chunk:open-diff"),
+      {
         command: "git-chunk:open-diff",
         context: "item",
         primary: true,
         disposition: "close",
-      }),
+      },
     );
   });
 
@@ -66,7 +70,7 @@ describe("git-chunk:toggle-diff-list", () => {
     });
 
     lumine.commands.dispatch(list.getElement(), "core:confirm");
-    expect((await finished).status).toBe("success");
-    expect(editor.getCursorBufferPosition()).toEqual([8, 4]);
+    assert.equal((await finished).status, "success");
+    assert.deepEqual(editor.getCursorBufferPosition().serialize(), [8, 4]);
   });
 });

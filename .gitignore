@@ -19,12 +19,12 @@ Thumbs.db
 .vscode/
 *.sublime-workspace
 
-# Everything under spec/fixtures is content, whatever its extension — a sample
+# Everything under test/fixtures is content, whatever its extension — a sample
 # of the language this package is for. Without this, a package whose language
 # uses one of the extensions above (language-log and `*.log`, say) has its own
 # fixture silently kept out of the repository: `git add` says nothing, and the
 # spec fails on CI opening a path that does not exist.
-!spec/fixtures/**
+!test/fixtures/**
 
 # Local credentials and profiles
 .env

@@ -1,8 +1,10 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 const { realpathSync } = require("node:fs");
 const fs = require("@lumine-code/fs-plus");
 const temp = require("@lumine-code/fs-temp").track();
-const captureFixture = require("./fixture");
+const captureFixture = require("../helpers/fixture");
 const { spawn } = require("child_process");
 
 describe("GitChunk package", () => {
@@ -13,23 +15,23 @@ describe("GitChunk package", () => {
 
   let editor, editorElement, projectPath, screenUpdates, cleanup;
 
-  beforeEach(async () => {
+  beforeEach(async (testContext) => {
     cleanup = captureFixture();
     screenUpdates = 0;
-    spyOn(window, "requestAnimationFrame").and.callFake((fn) => {
+    testContext.mock.method(window, "requestAnimationFrame", (fn) => {
       fn();
       screenUpdates++;
     });
-    spyOn(window, "cancelAnimationFrame").and.callFake((_i) => null);
+    testContext.mock.method(window, "cancelAnimationFrame", (_i) => null);
 
     projectPath = temp.mkdirSync("git-chunk-spec-");
     const otherPath = temp.mkdirSync("some-other-path-");
 
-    fs.copySync(path.join(__dirname, "fixtures", "working-dir"), projectPath);
+    fs.copySync(path.join(__dirname, "..", "fixtures", "working-dir"), projectPath);
     fs.moveSync(path.join(projectPath, "git.git"), path.join(projectPath, ".git"));
     lumine.project.setPaths([otherPath, projectPath]);
 
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
 
     await lumine.workspace.open(path.join(projectPath, "sample.js"));
     await lumine.packages.activatePackage("git-chunk");
@@ -47,7 +49,7 @@ describe("GitChunk package", () => {
     ["string", (directory) => directory],
     ["Buffer", (directory) => Buffer.from(directory)],
   ]) {
-    it(`waits for fixture-owned subprocesses with a ${type} cwd to close before cleanup`, async () => {
+    it(`waits for fixture-owned subprocesses with a ${type} cwd to close before cleanup`, async (testContext) => {
       const child = spawn(
         process.execPath,
         [
@@ -73,7 +75,7 @@ describe("GitChunk package", () => {
       const watchersClosed = new Promise((resolve) => {
         watcherTeardownFinished = resolve;
       });
-      spyOn(lumine.fileWatchClient, "settlePendingTeardown").and.callFake(async () => {
+      testContext.mock.method(lumine.fileWatchClient, "settlePendingTeardown", async () => {
         await settleWatchers();
         watcherTeardownFinished();
       });
@@ -85,14 +87,14 @@ describe("GitChunk package", () => {
       try {
         await watchersClosed;
         await flushMicrotasks();
-        expect(cleaned).toBe(false);
-        expect(child.exitCode).toBeNull();
+        assert.equal(cleaned, false);
+        assert.equal(child.exitCode, null);
       } finally {
         child.stdin.end();
         await closed;
         await teardown;
       }
-      expect(cleaned).toBe(true);
+      assert.equal(cleaned, true);
       cleanup = async () => {};
     });
   }
@@ -100,12 +102,15 @@ describe("GitChunk package", () => {
   describe("when the editor has no changes", () => {
     it("does not advertise hunk navigation without any hunks", async () => {
       await conditionPromise(() => screenUpdates > 0);
-      expect(lumine.commands.canDispatch(editorElement, "git-chunk:move-to-next-diff")).toBe(false);
-      expect(lumine.commands.canDispatch(editorElement, "git-chunk:toggle-diff-list")).toBe(false);
+      assert.equal(
+        lumine.commands.canDispatch(editorElement, "git-chunk:move-to-next-diff"),
+        false,
+      );
+      assert.equal(lumine.commands.canDispatch(editorElement, "git-chunk:toggle-diff-list"), false);
     });
     it("doesn't mark the editor", async () => {
       await conditionPromise(() => screenUpdates > 0);
-      expect(editor.getMarkers().length).toBe(0);
+      assert.ok(editor.getMarkers().length === 0);
     });
   });
 
@@ -119,34 +124,35 @@ describe("GitChunk package", () => {
       return view?.repository != null && view.diffs != null;
     }, "the fixture editor's repository and initial diff");
     const repository = view.repository;
-    expect(view.editor).toBe(editor);
-    expect(repository.isDestroyed()).toBe(false);
-    expect(realpathSync.native(repository.getWorkingDirectory())).toBe(
+    assert.equal(view.editor, editor);
+    assert.equal(repository.isDestroyed(), false);
+    assert.equal(
+      realpathSync.native(repository.getWorkingDirectory()),
       realpathSync.native(projectPath),
     );
     return repository;
   }
 
-  it("recomputes gutter marks for the current buffer when the Git algorithm changes", async () => {
+  it("recomputes gutter marks for the current buffer when the Git algorithm changes", async (testContext) => {
     const repository = await fixtureRepository();
     const view = lumine.packages
       .getActivePackage("git-chunk")
       .mainModule.markerLayer.views.get(editor);
     await conditionPromise(() => view.lastDiffInputs != null && !view.diffAbortController);
-    const compare = spyOn(repository, "getLineDiffsAsync").and.callThrough();
+    const compare = testContext.mock.method(repository, "getLineDiffsAsync");
     const previous = lumine.config.get("git.diffAlgorithm");
     const revision = editor.getBuffer().getTextRevision();
     try {
       lumine.config.set("git.diffAlgorithm", previous === "patience" ? "histogram" : "patience");
-      await conditionPromise(() => compare.calls.count() > 0 && !view.diffAbortController);
-      expect(editor.getBuffer().getTextRevision()).toBe(revision);
+      await conditionPromise(() => compare.mock.callCount() > 0 && !view.diffAbortController);
+      assert.equal(editor.getBuffer().getTextRevision(), revision);
     } finally {
       lumine.config.set("git.diffAlgorithm", previous);
     }
   });
 
   describe("when a repository event changes none of the diff inputs", () => {
-    it("skips recomputing the line diffs", async () => {
+    it("skips recomputing the line diffs", async (testContext) => {
       let repository, afterFirstEdit;
 
       await conditionPromise(() => screenUpdates > 0);
@@ -157,102 +163,101 @@ describe("GitChunk package", () => {
       // yet, so the next repository event sees an input that genuinely changed
       // and recomputes — correctly, but not what this spec is about.
       await repository.ensureStatusSnapshot();
-      expect(repository).toBeTruthy();
-      spyOn(repository, "getLineDiffsAsync").and.callThrough();
+      assert.ok(repository);
+      testContext.mock.method(repository, "getLineDiffsAsync");
 
       editor.insertText("a");
-      advanceClock(editor.getBuffer().stoppedChangingDelay);
 
       // The buffer edit forces a compute that also applies (markers appear).
       await conditionPromise(() => editor.getMarkers().length > 0);
-      afterFirstEdit = repository.getLineDiffsAsync.calls.count();
+      afterFirstEdit = repository.getLineDiffsAsync.mock.callCount();
 
       // A repeated snapshot reuses this file's HEAD/index identities and
       // buffer, so no worker round trip happens.
       repository.emitter.emit("did-change-status-snapshot", repository.getStatusSnapshot());
-      expect(repository.getLineDiffsAsync.calls.count()).toBe(afterFirstEdit);
+      assert.equal(repository.getLineDiffsAsync.mock.callCount(), afterFirstEdit);
 
       // Another buffer change still recomputes...
       editor.insertText("b");
-      advanceClock(editor.getBuffer().stoppedChangingDelay);
 
-      await conditionPromise(() => repository.getLineDiffsAsync.calls.count() > afterFirstEdit);
+      await conditionPromise(() => repository.getLineDiffsAsync.mock.callCount() > afterFirstEdit);
       // ...and once it lands, an input-free repository event skips again.
-      const afterSecondEdit = repository.getLineDiffsAsync.calls.count();
+      const afterSecondEdit = repository.getLineDiffsAsync.mock.callCount();
       repository.emitter.emit("did-change-status-snapshot", repository.getStatusSnapshot());
-      expect(repository.getLineDiffsAsync.calls.count()).toBe(afterSecondEdit);
+      assert.equal(repository.getLineDiffsAsync.mock.callCount(), afterSecondEdit);
     });
   });
 
   describe("when the editor has modified lines", () => {
     it("enables hunk navigation when actual buffer differences arrive", async () => {
       editor.insertText("changed ");
-      advanceClock(editor.getBuffer().stoppedChangingDelay);
+
       await conditionPromise(() =>
         lumine.commands.canDispatch(editorElement, "git-chunk:move-to-next-diff"),
       );
-      expect(lumine.commands.canDispatch(editorElement, "git-chunk:toggle-diff-list")).toBe(true);
+      assert.equal(lumine.commands.canDispatch(editorElement, "git-chunk:toggle-diff-list"), true);
     });
     it("highlights the modified lines", async () => {
-      expect(editorElement.querySelectorAll(".git-line-modified").length).toBe(0);
+      assert.ok(editorElement.querySelectorAll(".git-line-modified").length === 0);
       editor.insertText("a");
-      advanceClock(editor.getBuffer().stoppedChangingDelay);
 
       await conditionPromise(() => editor.getMarkers().length > 0);
-      expect(editorElement.querySelectorAll(".git-line-modified").length).toBe(1);
-      expect(editorElement.querySelector(".git-line-modified")).toHaveData("buffer-row", 0);
+      assert.equal(editorElement.querySelectorAll(".git-line-modified").length, 1);
+      assert.equal(editorElement.querySelector(".git-line-modified").dataset.bufferRow, "0");
     });
   });
 
   describe("when the editor has added lines", () => {
     it("highlights the added lines", async () => {
-      expect(editorElement.querySelectorAll(".git-line-added").length).toBe(0);
+      assert.ok(editorElement.querySelectorAll(".git-line-added").length === 0);
       editor.moveToEndOfLine();
       editor.insertNewline();
       editor.insertText("a");
-      advanceClock(editor.getBuffer().stoppedChangingDelay);
+
       await conditionPromise(() => editor.getMarkers().length > 0);
-      expect(editorElement.querySelectorAll(".git-line-added").length).toBe(1);
-      expect(editorElement.querySelector(".git-line-added")).toHaveData("buffer-row", 1);
+      assert.equal(editorElement.querySelectorAll(".git-line-added").length, 1);
+      assert.equal(editorElement.querySelector(".git-line-added").dataset.bufferRow, "1");
     });
   });
 
   describe("when the editor has removed lines", () => {
     it("highlights the line preceeding the deleted lines", async () => {
-      expect(editorElement.querySelectorAll(".git-line-added").length).toBe(0);
+      assert.ok(editorElement.querySelectorAll(".git-line-added").length === 0);
       editor.setCursorBufferPosition([5]);
       editor.deleteLine();
-      advanceClock(editor.getBuffer().stoppedChangingDelay);
+
       await conditionPromise(() => editor.getMarkers().length > 0);
-      expect(editorElement.querySelectorAll(".git-line-removed").length).toBe(1);
-      expect(editorElement.querySelector(".git-line-removed")).toHaveData("buffer-row", 4);
+      assert.equal(editorElement.querySelectorAll(".git-line-removed").length, 1);
+      assert.equal(editorElement.querySelector(".git-line-removed").dataset.bufferRow, "4");
     });
   });
 
   describe("when the editor has removed the first line", () => {
     it("highlights the line preceeding the deleted lines", async () => {
-      expect(editorElement.querySelectorAll(".git-line-added").length).toBe(0);
+      assert.ok(editorElement.querySelectorAll(".git-line-added").length === 0);
       editor.setCursorBufferPosition([0, 0]);
       editor.deleteLine();
-      advanceClock(editor.getBuffer().stoppedChangingDelay);
+
       await conditionPromise(() => editor.getMarkers().length > 0);
-      expect(editorElement.querySelectorAll(".git-previous-line-removed").length).toBe(1);
-      expect(editorElement.querySelector(".git-previous-line-removed")).toHaveData("buffer-row", 0);
+      assert.equal(editorElement.querySelectorAll(".git-previous-line-removed").length, 1);
+      assert.equal(
+        editorElement.querySelector(".git-previous-line-removed").dataset.bufferRow,
+        "0",
+      );
     });
   });
 
   describe("when a modified line is restored to the HEAD version contents", () => {
     it("removes the diff highlight", async () => {
-      expect(editorElement.querySelectorAll(".git-line-modified").length).toBe(0);
+      assert.ok(editorElement.querySelectorAll(".git-line-modified").length === 0);
       editor.insertText("a");
-      advanceClock(editor.getBuffer().stoppedChangingDelay);
+
       await conditionPromise(() => editorElement.querySelectorAll(".git-line-modified").length > 0);
-      expect(editorElement.querySelectorAll(".git-line-modified").length).toBe(1);
+      assert.equal(editorElement.querySelectorAll(".git-line-modified").length, 1);
       editor.backspace();
-      advanceClock(editor.getBuffer().stoppedChangingDelay);
 
       await conditionPromise(() => editorElement.querySelectorAll(".git-line-modified").length < 1);
-      expect(editorElement.querySelectorAll(".git-line-modified").length).toBe(0);
+      assert.ok(editorElement.querySelectorAll(".git-line-modified").length === 0);
     });
   });
 
@@ -267,8 +272,8 @@ describe("GitChunk package", () => {
 
       await conditionPromise(() => editor.getMarkers().length > 0);
 
-      expect(editorElement.querySelectorAll(".git-line-modified").length).toBe(1);
-      expect(editorElement.querySelector(".git-line-modified")).toHaveData("buffer-row", 0);
+      assert.equal(editorElement.querySelectorAll(".git-line-modified").length, 1);
+      assert.equal(editorElement.querySelector(".git-line-modified").dataset.bufferRow, "0");
     });
   });
 
@@ -278,7 +283,7 @@ describe("GitChunk package", () => {
     // metacharacter, which `git show <rev>:<path>` used to answer with HEAD's
     // commit message at exit 0 rather than reporting the path as absent —
     // between them, every line of an ignored file showed as changed.
-    it("leaves the editor unmarked", async () => {
+    it("leaves the editor unmarked", async (testContext) => {
       const repository = await fixtureRepository();
       const ignoredPath = path.join(projectPath, "[e] dir", "out.log");
 
@@ -293,49 +298,55 @@ describe("GitChunk package", () => {
         .mainModule.markerLayer.views.get(ignoredEditor);
       await conditionPromise(() => view.repository === repository && view.diffs != null);
 
-      expect(repository.getStatusEntry(ignoredPath).ignored).toBe(true);
+      assert.equal(repository.getStatusEntry(ignoredPath).ignored, true);
       // Absent at HEAD however the path is spelled.
-      expect(await repository.getFileAtRevision(ignoredPath, "HEAD")).toBeNull();
+      assert.equal(await repository.getFileAtRevision(ignoredPath, "HEAD"), null);
 
-      spyOn(repository, "getLineDiffsAsync").and.callThrough();
+      testContext.mock.method(repository, "getLineDiffsAsync");
       ignoredEditor.insertText("a");
-      advanceClock(ignoredEditor.getBuffer().stoppedChangingDelay);
+
+      await new Promise((resolve) => {
+        const subscription = ignoredEditor.getBuffer().onDidStopChanging(() => {
+          subscription.dispose();
+          resolve();
+        });
+      });
       await flushMicrotasks();
-      expect(repository.getLineDiffsAsync).not.toHaveBeenCalled();
-      expect(view.diffs).toEqual([]);
-      expect(ignoredEditor.getMarkers().length).toBe(0);
+      assert.equal(repository.getLineDiffsAsync.mock.callCount(), 0);
+      assert.deepEqual(view.diffs, []);
+      assert.ok(ignoredEditor.getMarkers().length === 0);
     });
   });
 
   describe("when the project paths change", () => {
-    it("does not diff a buffer excluded by an ignored parent directory", async () => {
+    it("does not diff a buffer excluded by an ignored parent directory", async (testContext) => {
       const repository = await fixtureRepository();
       const ignoredPath = path.join(projectPath, "cache", "generated.txt");
       fs.writeFileSync(path.join(projectPath, ".gitignore"), "cache/\n");
       fs.mkdirSync(path.join(projectPath, "cache"));
       fs.writeFileSync(ignoredPath, "generated\n");
       await repository.refreshStatusSnapshot();
-      expect(repository.getStatusEntry(ignoredPath)).toBeNull();
-      expect(repository.isPathIgnoredCached(ignoredPath)).toBe(true);
+      assert.equal(repository.getStatusEntry(ignoredPath), null);
+      assert.equal(repository.isPathIgnoredCached(ignoredPath), true);
       const ignoredEditor = await lumine.workspace.open(ignoredPath);
       const view = lumine.packages
         .getActivePackage("git-chunk")
         .mainModule.markerLayer.views.get(ignoredEditor);
       await conditionPromise(() => view.repository === repository && view.diffs != null);
-      spyOn(repository, "getLineDiffsAsync").and.callThrough();
+      testContext.mock.method(repository, "getLineDiffsAsync");
       ignoredEditor.insertText("changed");
       await flushMicrotasks();
-      expect(repository.getLineDiffsAsync).not.toHaveBeenCalled();
-      expect(view.diffs).toEqual([]);
-      expect(ignoredEditor.getMarkers().length).toBe(0);
+      assert.equal(repository.getLineDiffsAsync.mock.callCount(), 0);
+      assert.deepEqual(view.diffs, []);
+      assert.ok(ignoredEditor.getMarkers().length === 0);
     });
 
     it("doesn't try to use the destroyed git repository", async () => {
       editor.deleteLine();
       lumine.project.setPaths([temp.mkdirSync("no-repository")]);
-      advanceClock(editor.getBuffer().stoppedChangingDelay);
+
       await conditionPromise(() => editor.getMarkers().length === 0);
-      expect(editor.getMarkers().length).toBe(0);
+      assert.ok(editor.getMarkers().length === 0);
     });
 
     it("clears old-path markers before resolving the replacement repository", async () => {
@@ -343,7 +354,7 @@ describe("GitChunk package", () => {
       const view = mainModule.markerLayer.views.get(editor);
 
       editor.insertText("a");
-      advanceClock(editor.getBuffer().stoppedChangingDelay);
+
       await conditionPromise(() => view.diffs?.length > 0);
 
       const updates = [];
@@ -351,9 +362,9 @@ describe("GitChunk package", () => {
       const replacementPath = path.join(projectPath, "replacement.js");
       editor.getBuffer().setPath(replacementPath);
 
-      expect(view.diffs).toEqual([]);
-      expect(view.markers.size).toBe(0);
-      expect(updates.at(-1)).toEqual([]);
+      assert.deepEqual(view.diffs, []);
+      assert.ok(view.markers.size === 0);
+      assert.deepEqual(updates.at(-1), []);
 
       await conditionPromise(() => view.editorPath === replacementPath);
       await conditionPromise(() => view.diffAbortController == null);
@@ -369,19 +380,21 @@ describe("GitChunk package", () => {
     untitled.getBuffer().setPath(path.join(projectPath, "sample.js"));
     await conditionPromise(() => view.repository != null && view.buffer === untitled.getBuffer());
     untitled.setText("changed while untitled\n");
-    advanceClock(untitled.getBuffer().stoppedChangingDelay);
+
     await conditionPromise(() => view.diffs?.length > 0);
     untitled.destroy();
   });
 
   describe("when an editor is destroyed during a diff update", () => {
-    it("aborts the request and drops a late result without touching released state", async () => {
+    it("aborts the request and drops a late result without touching released state", async (testContext) => {
       const mainModule = lumine.packages.getActivePackage("git-chunk").mainModule;
       const view = mainModule.markerLayer.views.get(editor);
       await conditionPromise(() => view.lastDiffInputs != null && !view.diffAbortController);
 
       let request;
-      spyOn(view.repository, "getLineDiffsAsync").and.callFake(
+      testContext.mock.method(
+        view.repository,
+        "getLineDiffsAsync",
         (filePath, text, { signal }) =>
           new Promise((resolve) => {
             request = { signal, resolve };
@@ -393,24 +406,26 @@ describe("GitChunk package", () => {
       await conditionPromise(() => request != null);
 
       editor.destroy();
-      expect(request.signal.aborted).toBe(true);
+      assert.equal(request.signal.aborted, true);
       request.resolve([]);
 
-      await expectAsync(update).toBeResolved();
-      expect(view.destroyed).toBe(true);
-      expect(view.buffer).toBeNull();
-      expect(view.markers.size).toBe(0);
+      await assert.doesNotReject(update);
+      assert.equal(view.destroyed, true);
+      assert.equal(view.buffer, null);
+      assert.ok(view.markers.size === 0);
     });
   });
 
   describe("when a newer diff supersedes an in-flight update", () => {
-    it("coalesces newer revisions without cancelling or multiplying running work", async () => {
+    it("coalesces newer revisions without cancelling or multiplying running work", async (testContext) => {
       const view = lumine.packages
         .getActivePackage("git-chunk")
         .mainModule.markerLayer.views.get(editor);
       await conditionPromise(() => view.lastDiffInputs != null && !view.diffAbortController);
       const requests = [];
-      spyOn(view.repository, "getLineDiffsAsync").and.callFake(
+      testContext.mock.method(
+        view.repository,
+        "getLineDiffsAsync",
         (filePath, text, { signal }) =>
           new Promise((resolve) => requests.push({ text, signal, resolve })),
       );
@@ -424,27 +439,29 @@ describe("GitChunk package", () => {
       view.cancelScheduledUpdate();
       const latest = view.updateDiffs();
       await flushMicrotasks();
-      expect(requests.length).toBe(1);
-      expect(requests[0].signal.aborted).toBe(false);
+      assert.equal(requests.length, 1);
+      assert.equal(requests[0].signal.aborted, false);
       const applied = view.diffs;
       requests[0].resolve([{ oldStart: 1, newStart: 1, oldLines: 1, newLines: 1 }]);
       await first;
       await second;
-      expect(view.diffs).toBe(applied);
+      assert.equal(view.diffs, applied);
       await conditionPromise(() => requests.length === 2);
-      expect(requests[1].text).toBe(editor.getText());
+      assert.equal(requests[1].text, editor.getText());
       requests[1].resolve([{ oldStart: 1, newStart: 1, oldLines: 1, newLines: 1 }]);
       await latest;
-      expect(view.markers.size).toBe(1);
+      assert.equal(view.markers.size, 1);
     });
 
-    it("automatically compares the newest text after an obsolete result completes", async () => {
+    it("automatically compares the newest text after an obsolete result completes", async (testContext) => {
       const view = lumine.packages
         .getActivePackage("git-chunk")
         .mainModule.markerLayer.views.get(editor);
       await conditionPromise(() => view.lastDiffInputs != null && !view.diffAbortController);
       const requests = [];
-      spyOn(view.repository, "getLineDiffsAsync").and.callFake(
+      testContext.mock.method(
+        view.repository,
+        "getLineDiffsAsync",
         (filePath, text, { signal }) =>
           new Promise((resolve) => requests.push({ text, signal, resolve })),
       );
@@ -452,16 +469,16 @@ describe("GitChunk package", () => {
       await conditionPromise(() => requests.length === 1);
       editor.insertText("latest");
       await flushMicrotasks();
-      expect(requests.length).toBe(1);
-      expect(requests[0].signal.aborted).toBe(false);
+      assert.equal(requests.length, 1);
+      assert.equal(requests[0].signal.aborted, false);
       requests[0].resolve([]);
       await conditionPromise(() => requests.length === 2);
-      expect(requests[1].text).toBe(editor.getText());
+      assert.equal(requests[1].text, editor.getText());
       requests[1].resolve([{ oldStart: 1, newStart: 1, oldLines: 1, newLines: 1 }]);
       await conditionPromise(() => view.markers.size === 1);
     });
 
-    it("drops a result when its HEAD input changed before the next frame", async () => {
+    it("drops a result when its HEAD input changed before the next frame", async (testContext) => {
       const mainModule = lumine.packages.getActivePackage("git-chunk").mainModule;
       const view = mainModule.markerLayer.views.get(editor);
       await conditionPromise(() => view.diffs != null && view.diffAbortController == null);
@@ -470,15 +487,14 @@ describe("GitChunk package", () => {
       let headOid = "old-head";
       let resolveDiffs;
       const snapshot = view.repository.getStatusSnapshot();
-      spyOn(view.repository, "getStatusSnapshot").and.callFake(() => ({
+      testContext.mock.method(view.repository, "getStatusSnapshot", () => ({
         ...snapshot,
         head: { oid: headOid },
       }));
-      spyOn(view.repository, "getLineDiffsAsync").and.returnValue(
-        new Promise((resolve) => {
-          resolveDiffs = resolve;
-        }),
-      );
+      const getLineDiffsAsyncResult = new Promise((resolve) => {
+        resolveDiffs = resolve;
+      });
+      testContext.mock.method(view.repository, "getLineDiffsAsync", () => getLineDiffsAsyncResult);
 
       view.bufferChangedSinceDiff = true;
       const update = view.updateDiffs();
@@ -487,29 +503,41 @@ describe("GitChunk package", () => {
       resolveDiffs([{ oldStart: 1, newStart: 1, oldLines: 1, newLines: 1 }]);
       await update;
 
-      expect(view.diffs).toBe(appliedDiffs);
-      expect(view.markers.size).toBe(0);
+      assert.equal(view.diffs, appliedDiffs);
+      assert.ok(view.markers.size === 0);
     });
 
-    it("skips the buffer read when only the commit changes behind fixed blob IDs", async () => {
+    it("skips the buffer read when only the commit changes behind fixed blob IDs", async (testContext) => {
       const mainModule = lumine.packages.getActivePackage("git-chunk").mainModule;
       const view = mainModule.markerLayer.views.get(editor);
       await conditionPromise(() => view.lastDiffInputs != null && !view.diffAbortController);
       const snapshot = view.repository.getStatusSnapshot();
       const entry = { indexBlobOid: "index", headBlobOid: "head", staged: true };
-      spyOn(view.repository, "getStatusEntry").and.returnValue(entry);
-      const head = spyOn(view.repository, "getStatusSnapshot").and.returnValue(snapshot);
-      const compare = spyOn(view.repository, "getLineDiffsAsync").and.resolveTo([]);
+      const getStatusEntryResult = entry;
+      testContext.mock.method(view.repository, "getStatusEntry", () => getStatusEntryResult);
+      const getStatusSnapshotResult = snapshot;
+      const head = testContext.mock.method(
+        view.repository,
+        "getStatusSnapshot",
+        () => getStatusSnapshotResult,
+      );
+      const getLineDiffsAsyncResult2 = [];
+      const compare = testContext.mock.method(
+        view.repository,
+        "getLineDiffsAsync",
+        async () => getLineDiffsAsyncResult2,
+      );
       await view.updateDiffs();
-      expect(compare).toHaveBeenCalledTimes(2);
-      const read = spyOn(view.buffer, "getText").and.callThrough();
-      head.and.returnValue({ ...snapshot, head: { ...snapshot.head, oid: "other-commit" } });
+      assert.equal(compare.mock.callCount(), 2);
+      const read = testContext.mock.method(view.buffer, "getText");
+      const mockResult = { ...snapshot, head: { ...snapshot.head, oid: "other-commit" } };
+      head.mock.mockImplementation(() => mockResult);
       await view.updateDiffs();
-      expect(read).not.toHaveBeenCalled();
-      expect(compare).toHaveBeenCalledTimes(2);
+      assert.equal(read.mock.callCount(), 0);
+      assert.equal(compare.mock.callCount(), 2);
     });
 
-    it("drops a result when its index blob changed before the next frame", async () => {
+    it("drops a result when its index blob changed before the next frame", async (testContext) => {
       const mainModule = lumine.packages.getActivePackage("git-chunk").mainModule;
       const view = mainModule.markerLayer.views.get(editor);
       await conditionPromise(() => view.diffs != null && view.diffAbortController == null);
@@ -517,12 +545,11 @@ describe("GitChunk package", () => {
       const appliedDiffs = view.diffs;
       let indexBlobOid = "old-index";
       let resolveDiffs;
-      spyOn(view.repository, "getStatusEntry").and.callFake(() => ({ indexBlobOid }));
-      spyOn(view.repository, "getLineDiffsAsync").and.returnValue(
-        new Promise((resolve) => {
-          resolveDiffs = resolve;
-        }),
-      );
+      testContext.mock.method(view.repository, "getStatusEntry", () => ({ indexBlobOid }));
+      const getLineDiffsAsyncResult3 = new Promise((resolve) => {
+        resolveDiffs = resolve;
+      });
+      testContext.mock.method(view.repository, "getLineDiffsAsync", () => getLineDiffsAsyncResult3);
 
       view.bufferChangedSinceDiff = true;
       const update = view.updateDiffs();
@@ -531,25 +558,26 @@ describe("GitChunk package", () => {
       resolveDiffs([{ oldStart: 1, newStart: 1, oldLines: 1, newLines: 1 }]);
       await update;
 
-      expect(view.diffs).toBe(appliedDiffs);
-      expect(view.markers.size).toBe(0);
+      assert.equal(view.diffs, appliedDiffs);
+      assert.ok(view.markers.size === 0);
     });
 
-    it("clears stale markers when the buffer becomes too large to diff", async () => {
+    it("clears stale markers when the buffer becomes too large to diff", async (testContext) => {
       const mainModule = lumine.packages.getActivePackage("git-chunk").mainModule;
       const view = mainModule.markerLayer.views.get(editor);
       await conditionPromise(() => view.buffer != null);
 
       editor.insertText("a");
-      advanceClock(editor.getBuffer().stoppedChangingDelay);
-      await conditionPromise(() => view.diffs?.length > 0);
-      expect(view.markers.size).toBeGreaterThan(0);
 
-      spyOn(view.buffer, "getLength").and.returnValue(Number.MAX_SAFE_INTEGER);
+      await conditionPromise(() => view.diffs?.length > 0);
+      assert.ok(view.markers.size > 0);
+
+      const getLengthResult = Number.MAX_SAFE_INTEGER;
+      testContext.mock.method(view.buffer, "getLength", () => getLengthResult);
       await view.updateDiffs();
 
-      expect(view.diffs).toEqual([]);
-      expect(view.markers.size).toBe(0);
+      assert.deepEqual(view.diffs, []);
+      assert.ok(view.markers.size === 0);
     });
   });
 
@@ -558,51 +586,50 @@ describe("GitChunk package", () => {
       editor.insertText("a");
       editor.setCursorBufferPosition([5]);
       editor.deleteLine();
-      advanceClock(editor.getBuffer().stoppedChangingDelay);
 
       // The diff is computed off-thread by the git-host worker now, so wait for
       // the deletion marker before exercising the navigation commands.
       await conditionPromise(() => editorElement.querySelectorAll(".git-line-removed").length > 0);
       editor.setCursorBufferPosition([0]);
       lumine.commands.dispatch(editorElement, "git-chunk:move-to-next-diff");
-      expect(editor.getCursorBufferPosition()).toEqual([4, 4]);
+      assert.deepEqual(editor.getCursorBufferPosition().serialize(), [4, 4]);
 
       lumine.commands.dispatch(editorElement, "git-chunk:move-to-previous-diff");
-      expect(editor.getCursorBufferPosition()).toEqual([0, 0]);
+      assert.deepEqual(editor.getCursorBufferPosition().serialize(), [0, 0]);
     });
 
     it("wraps around to the first/last diff in the file", async () => {
       editor.insertText("a");
       editor.setCursorBufferPosition([5]);
       editor.deleteLine();
-      advanceClock(editor.getBuffer().stoppedChangingDelay);
 
       await conditionPromise(() => editorElement.querySelectorAll(".git-line-removed").length > 0);
       editor.setCursorBufferPosition([0]);
       lumine.commands.dispatch(editorElement, "git-chunk:move-to-next-diff");
-      expect(editor.getCursorBufferPosition().toArray()).toEqual([4, 4]);
+      assert.deepEqual(editor.getCursorBufferPosition().toArray(), [4, 4]);
 
       lumine.commands.dispatch(editorElement, "git-chunk:move-to-next-diff");
-      expect(editor.getCursorBufferPosition().toArray()).toEqual([0, 0]);
+      assert.deepEqual(editor.getCursorBufferPosition().toArray(), [0, 0]);
 
       lumine.commands.dispatch(editorElement, "git-chunk:move-to-previous-diff");
-      expect(editor.getCursorBufferPosition().toArray()).toEqual([4, 4]);
+      assert.deepEqual(editor.getCursorBufferPosition().toArray(), [4, 4]);
     });
 
     // A view exists for every editor, but its diffs stay null outside a
     // repository — the guard has to read the diffs, not the view.
-    it("disables navigation for an editor outside any repository", async () => {
+    it("disables navigation for an editor outside any repository", async (testContext) => {
       const outsideEditor = await lumine.workspace.open();
       const outsideElement = lumine.views.getView(outsideEditor);
-      spyOn(lumine.notifications, "addWarning");
+      testContext.mock.method(lumine.notifications, "addWarning", () => {});
 
-      expect(() =>
+      assert.doesNotThrow(() =>
         lumine.commands.dispatch(outsideElement, "git-chunk:move-to-next-diff"),
-      ).not.toThrow();
-      expect(lumine.commands.canDispatch(outsideElement, "git-chunk:move-to-next-diff")).toBe(
+      );
+      assert.equal(
+        lumine.commands.canDispatch(outsideElement, "git-chunk:move-to-next-diff"),
         false,
       );
-      expect(lumine.notifications.addWarning).not.toHaveBeenCalled();
+      assert.equal(lumine.notifications.addWarning.mock.callCount(), 0);
 
       outsideEditor.destroy();
     });
@@ -614,23 +641,23 @@ describe("GitChunk package", () => {
         editor.insertText("a");
         editor.setCursorBufferPosition([5]);
         editor.deleteLine();
-        advanceClock(editor.getBuffer().stoppedChangingDelay);
+
         await conditionPromise(
           () => editorElement.querySelectorAll(".git-line-removed").length > 0,
         );
 
         editor.setCursorBufferPosition([0]);
         lumine.commands.dispatch(editorElement, "git-chunk:move-to-next-diff");
-        expect(editor.getCursorBufferPosition()).toEqual([4, 4]);
+        assert.deepEqual(editor.getCursorBufferPosition().serialize(), [4, 4]);
 
         lumine.commands.dispatch(editorElement, "git-chunk:move-to-next-diff");
-        expect(editor.getCursorBufferPosition()).toEqual([4, 4]);
+        assert.deepEqual(editor.getCursorBufferPosition().serialize(), [4, 4]);
 
         lumine.commands.dispatch(editorElement, "git-chunk:move-to-previous-diff");
-        expect(editor.getCursorBufferPosition()).toEqual([0, 0]);
+        assert.deepEqual(editor.getCursorBufferPosition().serialize(), [0, 0]);
 
         lumine.commands.dispatch(editorElement, "git-chunk:move-to-previous-diff");
-        expect(editor.getCursorBufferPosition()).toEqual([0, 0]);
+        assert.deepEqual(editor.getCursorBufferPosition().serialize(), [0, 0]);
       });
     });
   });
@@ -644,7 +671,9 @@ describe("GitChunk package", () => {
 
     it("the gutter has a git-chunk-icon class", async () => {
       await conditionPromise(() => screenUpdates > 0);
-      expect(editorElement.querySelector(lineNumberGutterSelector)).toHaveClass("git-chunk-icon");
+      assert.ok(
+        editorElement.querySelector(lineNumberGutterSelector).classList.contains("git-chunk-icon"),
+      );
     });
 
     it("decorates the line-number gutter when a custom gutter precedes it", async () => {
@@ -653,35 +682,39 @@ describe("GitChunk package", () => {
       await conditionPromise(() => editorElement.querySelector('[gutter-name="custom"]'));
 
       const gutters = editorElement.querySelectorAll(".gutter");
-      expect(gutters[0].getAttribute("gutter-name")).toBe("custom");
+      assert.equal(gutters[0].getAttribute("gutter-name"), "custom");
 
       lumine.config.set("git-chunk.showIconsInEditorGutter", false);
       lumine.config.set("git-chunk.showIconsInEditorGutter", true);
 
-      expect(editorElement.querySelector('[gutter-name="custom"]')).not.toHaveClass(
-        "git-chunk-icon",
+      assert.ok(
+        !editorElement.querySelector('[gutter-name="custom"]').classList.contains("git-chunk-icon"),
       );
-      expect(editorElement.querySelector(lineNumberGutterSelector)).toHaveClass("git-chunk-icon");
+      assert.ok(
+        editorElement.querySelector(lineNumberGutterSelector).classList.contains("git-chunk-icon"),
+      );
     });
 
     it("keeps the git-chunk-icon class when editor.showLineNumbers is toggled", async () => {
       await conditionPromise(() => screenUpdates > 0);
 
       lumine.config.set("editor.showLineNumbers", false);
-      expect(editorElement.querySelector(lineNumberGutterSelector)).not.toHaveClass(
-        "git-chunk-icon",
+      assert.ok(
+        !editorElement.querySelector(lineNumberGutterSelector).classList.contains("git-chunk-icon"),
       );
 
       lumine.config.set("editor.showLineNumbers", true);
-      expect(editorElement.querySelector(lineNumberGutterSelector)).toHaveClass("git-chunk-icon");
+      assert.ok(
+        editorElement.querySelector(lineNumberGutterSelector).classList.contains("git-chunk-icon"),
+      );
     });
 
     it("removes the git-chunk-icon class when the showIconsInEditorGutter config option set to false", async () => {
       await conditionPromise(() => screenUpdates > 0);
 
       lumine.config.set("git-chunk.showIconsInEditorGutter", false);
-      expect(editorElement.querySelector(lineNumberGutterSelector)).not.toHaveClass(
-        "git-chunk-icon",
+      assert.ok(
+        !editorElement.querySelector(lineNumberGutterSelector).classList.contains("git-chunk-icon"),
       );
     });
   });

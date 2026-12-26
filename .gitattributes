@@ -3,4 +3,4 @@
 *.cmd text eol=crlf
 *.bat text eol=crlf
 
-spec/fixtures/** -text
+test/fixtures/** -text

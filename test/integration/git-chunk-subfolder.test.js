@@ -1,7 +1,9 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 const fs = require("@lumine-code/fs-plus");
 const temp = require("@lumine-code/fs-temp").track();
-const captureFixture = require("./fixture");
+const captureFixture = require("../helpers/fixture");
 
 describe("GitChunk when targeting nested repository", () => {
   // Processing fixtures use a real grammar; None deliberately disables this package.
@@ -11,28 +13,28 @@ describe("GitChunk when targeting nested repository", () => {
 
   let editor, editorElement, projectPath, cleanup;
 
-  beforeEach(async () => {
+  beforeEach(async (testContext) => {
     cleanup = captureFixture();
-    spyOn(window, "requestAnimationFrame").and.callFake((fn) => {
+    testContext.mock.method(window, "requestAnimationFrame", (fn) => {
       fn();
     });
-    spyOn(window, "cancelAnimationFrame").and.callFake((_i) => null);
+    testContext.mock.method(window, "cancelAnimationFrame", (_i) => null);
 
     projectPath = temp.mkdirSync("git-chunk-spec-");
 
-    fs.copySync(path.join(__dirname, "fixtures", "working-dir"), projectPath);
+    fs.copySync(path.join(__dirname, "..", "fixtures", "working-dir"), projectPath);
     fs.moveSync(path.join(projectPath, "git.git"), path.join(projectPath, ".git"));
 
     // The nested repo doesn't need to be managed by the temp module because
     // it's a part of our test environment.
     const nestedPath = path.join(projectPath, "nested-repository");
     // Initialize the repository contents.
-    fs.copySync(path.join(__dirname, "fixtures", "working-dir"), nestedPath);
+    fs.copySync(path.join(__dirname, "..", "fixtures", "working-dir"), nestedPath);
     fs.moveSync(path.join(nestedPath, "git.git"), path.join(nestedPath, ".git"));
 
     lumine.project.setPaths([projectPath]);
 
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
 
     await lumine.workspace.open(path.join(nestedPath, "sample.js"));
     await lumine.packages.activatePackage("git-chunk");
@@ -60,12 +62,12 @@ describe("GitChunk when targeting nested repository", () => {
      */
     it("uses the innermost repository", async () => {
       editor.insertText("a");
-      advanceClock(editor.getBuffer().stoppedChangingDelay);
+
       // The diff is computed off-thread by the git-host worker; against the
       // ancestor repository the file is untracked and never gains a marker,
       // so waiting for one still discriminates the two repositories.
       await conditionPromise(() => editorElement.querySelectorAll(".git-line-modified").length > 0);
-      expect(editorElement.querySelectorAll(".git-line-modified").length).toBe(1);
+      assert.equal(editorElement.querySelectorAll(".git-line-modified").length, 1);
     });
   });
 });
