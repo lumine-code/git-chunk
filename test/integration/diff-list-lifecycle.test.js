@@ -55,10 +55,7 @@ describe("Git Chunk picker pending ownership", () => {
     t.mock.method(
       view.selectList,
       "setItems",
-      (
-        (values) => () =>
-          values.shift()
-      )([update.promise, Promise.resolve()]),
+      globalThis.mockResult.sequence([update.promise, Promise.resolve()]),
     );
     const show = t.mock.method(view.selectListHost, "show");
     const older = view.toggle();
@@ -263,13 +260,7 @@ describe("Git Chunk picker pending ownership", () => {
     let host, commandResult;
     t.mock.method(lumine.workspace, "addSelectList", (...args) => {
       host = addList(...args);
-      t.mock.method(
-        host.getModel(),
-        "setItems",
-        ((value) => () => {
-          return value;
-        })(update.promise),
-      );
+      t.mock.method(host.getModel(), "setItems", globalThis.mockResult.value(update.promise));
       return host;
     });
     const DiffListView = require("../../lib/diff-list-view");

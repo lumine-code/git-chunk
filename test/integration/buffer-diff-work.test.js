@@ -30,11 +30,7 @@ describe("shared buffer diff work", () => {
     requests = [];
     repository = {
       getStatusEntry: t.mock.fn(() => null),
-      getStatusSnapshot: t.mock.fn(
-        ((value) => () => {
-          return value;
-        })({ head: { oid: "head" } }),
-      ),
+      getStatusSnapshot: t.mock.fn(globalThis.mockResult.value({ head: { oid: "head" } })),
       getLineDiffsAsync: t.mock.fn(
         (path, text, options) =>
           new Promise((resolve, reject) =>
