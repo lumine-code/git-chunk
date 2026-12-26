@@ -90,11 +90,12 @@ describe("Git Chunk staged and unstaged changes", () => {
   }
 
   function expectNoMarkers() {
-    assert.ok(view.markers.size === 0);
-    assert.ok(
+    assert.equal(view.markers.size, 0);
+    assert.equal(
       element.querySelectorAll(
         ".git-line-added,.git-line-modified,.git-line-removed,.git-previous-line-removed",
-      ).length === 0,
+      ).length,
+      0,
     );
     const provider = lumine.packages.getActivePackage("git-chunk").mainModule.provideMarkerLayer();
     assert.deepEqual(provider.getItems({ editor, cache: new Map([["diffs", view.diffs]]) }), []);

@@ -233,7 +233,7 @@ describe("shared buffer diff work", () => {
     edit("two");
     const second = work.request(input);
     assert.equal(requests.length, 2);
-    assert.ok(timers.size === 0);
+    assert.equal(timers.size, 0);
     requests[1].resolve([]);
     await second;
   });
@@ -316,7 +316,7 @@ describe("shared buffer diff work", () => {
     const pending = work.request(input);
     assert.equal(timers.size, 1);
     work.destroy();
-    assert.ok(timers.size === 0);
+    assert.equal(timers.size, 0);
     assert.equal(await pending, undefined);
     tick(1000);
     assert.equal(requests.length, 1);

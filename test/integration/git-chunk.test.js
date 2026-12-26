@@ -110,7 +110,7 @@ describe("GitChunk package", () => {
     });
     it("doesn't mark the editor", async () => {
       await conditionPromise(() => screenUpdates > 0);
-      assert.ok(editor.getMarkers().length === 0);
+      assert.equal(editor.getMarkers().length, 0);
     });
   });
 
@@ -198,7 +198,7 @@ describe("GitChunk package", () => {
       assert.equal(lumine.commands.canDispatch(editorElement, "git-chunk:toggle-diff-list"), true);
     });
     it("highlights the modified lines", async () => {
-      assert.ok(editorElement.querySelectorAll(".git-line-modified").length === 0);
+      assert.equal(editorElement.querySelectorAll(".git-line-modified").length, 0);
       editor.insertText("a");
 
       await conditionPromise(() => editor.getMarkers().length > 0);
@@ -209,7 +209,7 @@ describe("GitChunk package", () => {
 
   describe("when the editor has added lines", () => {
     it("highlights the added lines", async () => {
-      assert.ok(editorElement.querySelectorAll(".git-line-added").length === 0);
+      assert.equal(editorElement.querySelectorAll(".git-line-added").length, 0);
       editor.moveToEndOfLine();
       editor.insertNewline();
       editor.insertText("a");
@@ -222,7 +222,7 @@ describe("GitChunk package", () => {
 
   describe("when the editor has removed lines", () => {
     it("highlights the line preceeding the deleted lines", async () => {
-      assert.ok(editorElement.querySelectorAll(".git-line-added").length === 0);
+      assert.equal(editorElement.querySelectorAll(".git-line-added").length, 0);
       editor.setCursorBufferPosition([5]);
       editor.deleteLine();
 
@@ -234,7 +234,7 @@ describe("GitChunk package", () => {
 
   describe("when the editor has removed the first line", () => {
     it("highlights the line preceeding the deleted lines", async () => {
-      assert.ok(editorElement.querySelectorAll(".git-line-added").length === 0);
+      assert.equal(editorElement.querySelectorAll(".git-line-added").length, 0);
       editor.setCursorBufferPosition([0, 0]);
       editor.deleteLine();
 
@@ -249,7 +249,7 @@ describe("GitChunk package", () => {
 
   describe("when a modified line is restored to the HEAD version contents", () => {
     it("removes the diff highlight", async () => {
-      assert.ok(editorElement.querySelectorAll(".git-line-modified").length === 0);
+      assert.equal(editorElement.querySelectorAll(".git-line-modified").length, 0);
       editor.insertText("a");
 
       await conditionPromise(() => editorElement.querySelectorAll(".git-line-modified").length > 0);
@@ -257,7 +257,7 @@ describe("GitChunk package", () => {
       editor.backspace();
 
       await conditionPromise(() => editorElement.querySelectorAll(".git-line-modified").length < 1);
-      assert.ok(editorElement.querySelectorAll(".git-line-modified").length === 0);
+      assert.equal(editorElement.querySelectorAll(".git-line-modified").length, 0);
     });
   });
 
@@ -314,7 +314,7 @@ describe("GitChunk package", () => {
       await flushMicrotasks();
       assert.equal(repository.getLineDiffsAsync.mock.callCount(), 0);
       assert.deepEqual(view.diffs, []);
-      assert.ok(ignoredEditor.getMarkers().length === 0);
+      assert.equal(ignoredEditor.getMarkers().length, 0);
     });
   });
 
@@ -338,7 +338,7 @@ describe("GitChunk package", () => {
       await flushMicrotasks();
       assert.equal(repository.getLineDiffsAsync.mock.callCount(), 0);
       assert.deepEqual(view.diffs, []);
-      assert.ok(ignoredEditor.getMarkers().length === 0);
+      assert.equal(ignoredEditor.getMarkers().length, 0);
     });
 
     it("doesn't try to use the destroyed git repository", async () => {
@@ -346,7 +346,7 @@ describe("GitChunk package", () => {
       lumine.project.setPaths([temp.mkdirSync("no-repository")]);
 
       await conditionPromise(() => editor.getMarkers().length === 0);
-      assert.ok(editor.getMarkers().length === 0);
+      assert.equal(editor.getMarkers().length, 0);
     });
 
     it("clears old-path markers before resolving the replacement repository", async () => {
@@ -363,7 +363,7 @@ describe("GitChunk package", () => {
       editor.getBuffer().setPath(replacementPath);
 
       assert.deepEqual(view.diffs, []);
-      assert.ok(view.markers.size === 0);
+      assert.equal(view.markers.size, 0);
       assert.deepEqual(updates.at(-1), []);
 
       await conditionPromise(() => view.editorPath === replacementPath);
@@ -412,7 +412,7 @@ describe("GitChunk package", () => {
       await assert.doesNotReject(update);
       assert.equal(view.destroyed, true);
       assert.equal(view.buffer, null);
-      assert.ok(view.markers.size === 0);
+      assert.equal(view.markers.size, 0);
     });
   });
 
@@ -504,7 +504,7 @@ describe("GitChunk package", () => {
       await update;
 
       assert.equal(view.diffs, appliedDiffs);
-      assert.ok(view.markers.size === 0);
+      assert.equal(view.markers.size, 0);
     });
 
     it("skips the buffer read when only the commit changes behind fixed blob IDs", async (testContext) => {
@@ -559,7 +559,7 @@ describe("GitChunk package", () => {
       await update;
 
       assert.equal(view.diffs, appliedDiffs);
-      assert.ok(view.markers.size === 0);
+      assert.equal(view.markers.size, 0);
     });
 
     it("clears stale markers when the buffer becomes too large to diff", async (testContext) => {
@@ -577,7 +577,7 @@ describe("GitChunk package", () => {
       await view.updateDiffs();
 
       assert.deepEqual(view.diffs, []);
-      assert.ok(view.markers.size === 0);
+      assert.equal(view.markers.size, 0);
     });
   });
 

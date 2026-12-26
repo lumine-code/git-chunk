@@ -41,7 +41,7 @@ describe("git-chunk updates during editing", () => {
       assert.equal(stopped.mock.callCount(), 0);
       editor.undo();
       await conditionPromise(() => view.diffs.length === 0);
-      assert.ok(editor.getMarkers().length === 0);
+      assert.equal(editor.getMarkers().length, 0);
       assert.equal(stopped.mock.callCount(), 0);
     } finally {
       subscription.dispose();
